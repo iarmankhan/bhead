@@ -1,20 +1,36 @@
 namespace bhead
 
-/// For regular files, discover the prefix length without moving the shared
-/// cursor. A short read (e.g. concurrent truncation) falls back to streaming.
+// On Linux/glibc, GNU head's backward search leaves the descriptor after
+// its first 8 KiB block when it finds no lines to output. This matters for
+// repeated "-" operands and commands sharing redirected standard input.
+priv fn empty_lines(fd: i32, available: u64) -> Option<u64>
+    needs { std.os.Libc } fails { std.os.Errno } {
+    let advance = if available < 8192 { available } else { 8192u64 }
+    provide { std.os.FdAtSys } {
+        let _ = std.os.FdAtSys.lseek(fd, advance.to_i64(), std.os.SEEK_CUR)?
+    }
+    .Some(0)
+}
+
+/// Discover a regular file's prefix length. A short positional read
+/// (e.g. concurrent truncation) falls back to streaming.
 priv fn file_prefix(fd: i32, opt: Options, sep: u8) -> Option<u64>
     needs { std.os.Libc } fails { std.os.Errno } {
     let st = std.sys.zero_stat()
     let _ = std.os.Libc.fstat(fd, mut st)?
     let meta = std.sys.stat_meta(st)
     // Small pseudo-files under /proc and /sys can report misleading sizes.
-    if !(meta.kind is .File) || meta.len <= 65536 { return .None }
+    if !(meta.kind is .File) || meta.len <= 4096 { return .None }
     let pos = provide { std.os.FdAtSys } {
         std.os.FdAtSys.lseek(fd, 0, std.os.SEEK_CUR) ?? -1i64
     }
     if pos < 0 { return .None }
     let start = pos.to_u64()
-    if start >= meta.len || opt.count >= meta.len - start { return .Some(0) }
+    if start >= meta.len { return .Some(0) }
+    if opt.count >= meta.len - start {
+        if opt.bytes { return .Some(0) }
+        return empty_lines(fd, meta.len - start)?
+    }
     if opt.bytes || opt.count == 0 { return .Some(meta.len - start - opt.count) }
 
     // Only separators before the final byte start a subsequent record.
@@ -47,7 +63,7 @@ priv fn file_prefix(fd: i32, opt: Options, sep: u8) -> Option<u64>
         left = left - lines
         end = base
     }
-    .Some(0)
+    empty_lines(fd, meta.len - start)?
 }
 
 /// Keep only the suffix that might still be omitted. Never allocate from the

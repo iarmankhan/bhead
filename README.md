@@ -46,7 +46,7 @@ The [runner](scripts/run-upstream.sh) downloads and verifies a pinned GNU releas
 | 9.12 | 7/7 | 1,925 |
 | 9.4 | 5/5 | 1,925 |
 
-The releases share many tests. Local regression checks also cover invalid UTF-8 filenames, an open input pipe and a memory limit smaller than the omitted file suffix.
+The releases share many tests. Local regression checks also cover invalid UTF-8 filenames, an open input pipe shared stdin positions and a memory limit smaller than the omitted file suffix.
 
 ## Scope
 

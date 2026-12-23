@@ -22,3 +22,10 @@ done
 mkfifo "$work/input"
 timeout 5 bash -c 'exec 3<> "$1"; printf "one\ntwo\n" >&3; ./bhead -n1 <&3' _ "$work/input" > "$work/out"
 printf 'one\n' | cmp - "$work/out"
+
+# Compare shared descriptor positions when no complete prefix remains.
+truncate -s 12000 "$work/record"
+for tool in /usr/bin/head ./bhead; do
+    ("$tool" -n -1 && cat) < "$work/record" > "$work/${tool##*/}.remaining"
+done
+cmp "$work/head.remaining" "$work/bhead.remaining"
