@@ -1,0 +1,25 @@
+Median microseconds: ./gnu94 ./gnu12 ./blood
+empty 496.2 498.9 384.9
+lines 761.7 744.7 593.6
+bytes 504.5 505.8 400.8
+manual 1470.8 1482.2 831.1
+Median microseconds: ./gnu94 ./gnu12 ./blood
+empty 514.8 507.4 394.8
+lines 476.3 475.8 327.4
+bytes 507.2 504.4 375.0
+manual 991.8 994.8 456.9
+Median microseconds: ./gnu94 ./gnu12 ./blood
+empty 477.9 471.8 346.2
+lines 502.8 508.2 365.1
+bytes 483.8 480.1 335.8
+manual 990.8 997.9 476.8
+Median microseconds: ./gnu94 ./gnu12 ./blood
+empty 506.4 490.4 372.4
+lines 474.0 466.7 335.2
+bytes 478.9 476.4 342.5
+manual 1005.4 1007.4 468.4
+Median microseconds: ./gnu94 ./gnu12 ./blood
+empty 476.8 479.0 354.4
+lines 460.1 470.6 334.0
+bytes 487.3 489.3 351.2
+manual 958.5 979.1 444.5

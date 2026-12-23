@@ -13,6 +13,23 @@ bhead -n -2 build.log
 
 With no flags, print ten lines. Use `-` for standard input. A negative count omits the last N records or bytes. Combine `-q` or `-v` with multiple paths to suppress or force headers. Run `bhead --help` for the option list.
 
+## Benchmarks
+
+On Linux x86-64, **bhead 0.1.0 took 30% less time to preview 40 lines** than GNU head 9.12. Reading the entire 19,907-line coreutils manual took 53% less time.
+
+![Median wall time in microseconds for bhead and GNU head 9.12, with exact values in the table below](benchmarks/bhead-vs-gnu-head.png)
+
+| Workload | bhead 0.1.0 | GNU head 9.12 | GNU head 9.4 | Less time vs 9.12 |
+| --- | ---: | ---: | ---: | ---: |
+| Empty input | 372.4 µs | 490.4 µs | 496.2 µs | 24% |
+| First 40 lines | 335.2 µs | 475.8 µs | 476.3 µs | 30% |
+| First 4 KiB | 351.2 µs | 489.3 µs | 487.3 µs | 28% |
+| Entire manual | 468.4 µs | 997.9 µs | 991.8 µs | 53% |
+
+Lower is better. Each figure is the median of five run medians on an Intel Core i9-9900K with warm files. Timings include process startup. The published Linux binary links libc statically, while the GNU binaries load it at startup. Results vary by machine, build and workload.
+
+[Reproduce the benchmarks](benchmarks/README.md) · [See all five runs](benchmarks/linux-x86_64.txt) · [Inspect the harness](scripts/benchmark.py)
+
 ## Install
 
 On Apple silicon (macOS 15 or newer) or Linux (x86-64 or ARM64), use the [Homebrew tap](https://github.com/iarmankhan/homebrew-tap).
@@ -36,6 +53,8 @@ scripts/build-release.sh
 mkdir -p "$HOME/.local/bin"
 install -m755 bhead "$HOME/.local/bin/bhead"
 ```
+
+On Linux, the release script builds a static position-independent executable. This reduces startup work at the cost of a larger binary. Install glibc development files and binutils first. Rebuild when libc receives fixes. For a smaller dynamically linked binary, run `blood build --release -o bhead` instead.
 
 ## Verify against GNU
 
@@ -66,15 +85,3 @@ The releases share many tests. Local regression checks also cover invalid UTF-8 
 - Regular files support shared input offsets. Large regular files use positional reads to locate an omitted suffix. On pipes, negative counts can require memory proportional to the omitted suffix.
 - Help, version text and some diagnostics differ. There is no localization. The full upstream suites run on Linux x86-64. Linux ARM64 and Apple silicon have native smoke tests.
 - Please include the command, minimal input, platform, GNU version and expected output in compatibility reports.
-
-## Startup and benchmarks
-
-On Linux, `scripts/build-release.sh` builds a static position-independent executable. This avoids dynamic loader work on each invocation at the cost of a larger binary. Install glibc development files and binutils first. Rebuild when libc receives fixes. For a smaller dynamically linked binary, run `blood build --release -o bhead` instead.
-
-To compare locally, supply a source file and the coreutils manual from an extracted GNU release. The second preview uses this repository's `args.blood`. Python 3 is required.
-
-```sh
-python3 scripts/benchmark.py main.blood /path/to/coreutils-9.12/doc/coreutils.texi
-```
-
-The benchmark compares output before timing. It rotates command order, warms each executable ten times and reports median wall time including startup. It runs each short preview 500 times and the manual 100 times, with stdout redirected to /dev/null. Use `--commands /usr/bin/head /path/to/another/head ./bhead` for additional comparisons.
