@@ -1,0 +1,5 @@
+Package {
+    name: "bhead"
+    version: "0.1.0"
+    entry: "bhead.main"
+}
