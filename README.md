@@ -20,7 +20,7 @@ Tested on Linux x86-64 with [Blood 0.0.19](https://github.com/anomalyco/blood/re
 ```sh
 git clone https://github.com/iarmankhan/bhead.git
 cd bhead
-blood build --release -o bhead
+scripts/build-release.sh
 ./bhead -n 5 README.md
 install -Dm755 bhead "$HOME/.local/bin/bhead"
 ```
@@ -33,7 +33,7 @@ Run the following as an unprivileged user on Linux with Bash, a C build toolchai
 blood check
 blood test
 blood lint
-blood build --release -o bhead
+scripts/build-release.sh
 scripts/regressions.sh
 scripts/run-upstream.sh ./bhead 9.12
 scripts/run-upstream.sh ./bhead 9.4
@@ -54,3 +54,15 @@ The releases share many tests. Local regression checks also cover invalid UTF-8 
 - Regular files support shared input offsets. Large regular files use positional reads to locate an omitted suffix. On pipes, negative counts can require memory proportional to the omitted suffix.
 - Help, version text and some diagnostics differ. There is no localization. Other platforms have not been verified.
 - Please include the command, minimal input, platform, GNU version and expected output in compatibility reports.
+
+## Startup and benchmarks
+
+On Linux, `scripts/build-release.sh` builds a static position-independent executable. This avoids dynamic loader work on each invocation at the cost of a larger binary. Install glibc development files and binutils first. Rebuild when libc receives fixes. For a smaller dynamically linked binary, run `blood build --release -o bhead` instead.
+
+To compare locally, supply a source file and the coreutils manual from an extracted GNU release. The second preview uses this repository's `args.blood`. Python 3 is required.
+
+```sh
+python3 scripts/benchmark.py main.blood /path/to/coreutils-9.12/doc/coreutils.texi
+```
+
+The benchmark compares output before timing. It rotates command order, warms each executable ten times and reports median wall time including startup. It runs each short preview 500 times and the manual 100 times, with stdout redirected to /dev/null. Use `--commands /usr/bin/head /path/to/another/head ./bhead` for additional comparisons.

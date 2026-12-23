@@ -25,7 +25,7 @@ jobs:
           blood check
           blood test
           blood lint
-          blood build --release -o bhead
+          scripts/build-release.sh
           scripts/regressions.sh
       - name: Run GNU head suites
         run: scripts/run-upstream.sh ./bhead "${{ matrix.coreutils }}"

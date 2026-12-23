@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blood 0.0.19 has no static PIE switch in its package manifest.
+# Keep compilation and compiler probes unchanged. Only adjust the link step.
+for arg do
+    case "$arg" in
+        -c|-S|-E|--version|-v) exec clang "$@" ;;
+    esac
+done
+exec clang "$@" -static-pie
