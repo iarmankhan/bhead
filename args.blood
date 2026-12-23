@@ -1,0 +1,224 @@
+namespace bhead
+
+pub struct Options {
+    pub bytes: bool = false,
+    pub negative: bool = false,
+    pub count: u64 = 10,
+    pub zero: bool = false,
+    pub headers: i64 = 0,
+    pub pipe: bool = false,
+    pub files: Vec<str> = [],
+    pub action: str = "",
+    pub error: str = "",
+}
+
+priv fn usage_error(mut o: Options, message: str) {
+    o.action = "error"
+    o.error = "$message\nTry 'head --help' for more information."
+}
+
+priv fn number_error(mut o: Options, value: str) {
+    let unit = if o.bytes { "bytes" } else { "lines" }
+    o.action = "error"
+    o.error = "invalid number of $unit: '$value'"
+}
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn set_count(mut o: Options, arg: str) {
+    o.negative = arg.starts_with("-")
+    let value = if o.negative { arg[1..] } else { arg }
+    let i: u64 = 0
+    while i < value.len() && (value.byte(i) == ' ' || (value.byte(i) >= 9 && value.byte(i) <= 13)) {
+        i = i + 1
+    }
+    if i < value.len() && value.byte(i) == '+' { i = i + 1 }
+    let start = i
+    while i < value.len() && digit(value.byte(i)) { i = i + 1 }
+    if i == start && (i > 0 || value.is_empty()) {
+        number_error(mut o, value)
+        return
+    }
+
+    // GNU accepts a bare suffix as one unit.
+    let suffix = value[i..]
+    let base: u64 = 1024
+    let power: u64 = 0
+    if suffix == "b" {
+        base = 512
+        power = 1
+    } else if !suffix.is_empty() {
+        let c = suffix.byte(0)
+        let scales = "KMGTPEZYRQ"
+        let key = if c == 'k' { 'K' } else if c == 'm' { 'M' } else { c }
+        while power < scales.len() && scales.byte(power) != key { power = power + 1 }
+        if power == scales.len() {
+            number_error(mut o, value)
+            return
+        }
+        power = power + 1
+        let tail = suffix[1..]
+        if tail == "B" || tail == "D" {
+            base = 1000
+        } else if !tail.is_empty() && tail != "iB" {
+            number_error(mut o, value)
+            return
+        }
+    }
+
+    // GNU coreutils 9.12 treats a well-formed overflowing count as unlimited.
+    let limit = 18446744073709551615u64
+    let n: u64 = 1
+    if i > start {
+        n = try { std.num.parse_u64(value[start..i])? } catch {
+            std.Overflow { .. } => limit,
+            std.Malformed { .. } => {
+                number_error(mut o, value)
+                return
+            },
+        }
+    }
+    while power > 0 {
+        if n > limit / base {
+            n = limit
+            break
+        }
+        n = n * base
+        power = power - 1
+    }
+    o.count = n
+}
+
+priv fn option_char(arg: str, i: u64) -> str {
+    let end = i + 1
+    while end < arg.len() && !arg.is_char_boundary(end) { end = end + 1 }
+    arg[i..end].clone()
+}
+
+// The first word alone can use the historical -NUMBER[bc...qvz] form.
+priv fn legacy(mut o: Options, arg: str) {
+    let end: u64 = 2
+    while end < arg.len() && digit(arg.byte(end)) { end = end + 1 }
+    let suffix = ""
+    let i = end
+    while i < arg.len() {
+        match arg.byte(i) {
+            'c' => { o.bytes = true; suffix = "" },
+            'b' | 'k' | 'm' => { o.bytes = true; suffix = arg[i..i+1].clone() },
+            'l' => o.bytes = false,
+            'q' => o.headers = -1,
+            'v' => o.headers = 1,
+            'z' => o.zero = true,
+            _ => {
+                usage_error(mut o, "invalid trailing option -- ${option_char(arg, i)}")
+                return
+            },
+        }
+        i = i + 1
+    }
+    set_count(mut o, "${arg[1..end]}$suffix")
+}
+
+priv fn long_option(mut o: Options, args: Vec<str>, mut pos: u64) {
+    let arg = args[pos]
+    let at = arg.find("=") ?? arg.len()
+    let prefix = arg[..at]
+    let names: Vec<str> = ["--bytes", "--lines", "---presume-input-pipe", "--quiet",
+                           "--silent", "--verbose", "--zero-terminated", "--help", "--version"]
+    let name = ""
+    let possibilities = ""
+    let ambiguous = false
+    for candidate in names {
+        if candidate.starts_with(prefix) {
+            ambiguous = !name.is_empty()
+            possibilities.push(" '$candidate'")
+            name = candidate.clone()
+        }
+    }
+    if name.is_empty() {
+        usage_error(mut o, "unrecognized option '$arg'")
+    } else if ambiguous {
+        usage_error(mut o, "option '$arg' is ambiguous; possibilities:$possibilities")
+    } else if name == "--bytes" || name == "--lines" {
+        o.bytes = name == "--bytes"
+        if at < arg.len() {
+            set_count(mut o, arg[at+1..])
+        } else if pos + 1 < args.len() {
+            pos = pos + 1
+            set_count(mut o, args[pos])
+        } else {
+            usage_error(mut o, "option '$name' requires an argument")
+        }
+    } else if at < arg.len() {
+        usage_error(mut o, "option '$name' doesn't allow an argument")
+    } else {
+        match name {
+            "--quiet" | "--silent" => o.headers = -1,
+            "--verbose" => o.headers = 1,
+            "--zero-terminated" => o.zero = true,
+            "---presume-input-pipe" => o.pipe = true,
+            "--help" => o.action = "help",
+            "--version" => o.action = "version",
+            _ => usage_error(mut o, "unrecognized option '$arg'"),
+        }
+    }
+}
+
+priv fn short_options(mut o: Options, args: Vec<str>, mut pos: u64) {
+    let arg = args[pos]
+    let i: u64 = 1
+    while i < arg.len() {
+        let c = arg.byte(i)
+        match c {
+            'q' => o.headers = -1,
+            'v' => o.headers = 1,
+            'z' => o.zero = true,
+            'c' | 'n' => {
+                o.bytes = c == 'c'
+                if i + 1 < arg.len() {
+                    set_count(mut o, arg[i+1..])
+                } else if pos + 1 < args.len() {
+                    pos = pos + 1
+                    set_count(mut o, args[pos])
+                } else {
+                    usage_error(mut o, "option requires an argument -- '${arg[i..]}'")
+                }
+                return
+            },
+            _ => {
+                let flag = option_char(arg, i)
+                if digit(c) {
+                    usage_error(mut o, "invalid trailing option -- $flag")
+                } else {
+                    usage_error(mut o, "invalid option -- '$flag'")
+                }
+                return
+            },
+        }
+        i = i + 1
+    }
+}
+
+pub fn parse(args: Vec<str>) -> Options {
+    let o = Options {}
+    let pos: u64 = 0
+    let operands = false
+    while pos < args.len() {
+        let arg = args[pos]
+        if operands || !arg.starts_with("-") || arg == "-" {
+            o.files.push(arg.clone())
+        } else if arg == "--" {
+            operands = true
+        } else if pos == 0 && digit(arg.byte(1)) {
+            legacy(mut o, arg)
+        } else if arg.starts_with("--") {
+            long_option(mut o, args, mut pos)
+        } else {
+            short_options(mut o, args, mut pos)
+        }
+        if !o.action.is_empty() { return o }
+        pos = pos + 1
+    }
+    if o.files.is_empty() { o.files.push("-") }
+    o
+}

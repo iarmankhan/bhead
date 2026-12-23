@@ -52,12 +52,13 @@ pub fn prefix(fd: i32, count: u64, bytes: bool, sep: u8)
             }
             output(data[..at])?
             // Restore read-ahead for a subsequent command sharing this file.
-            if at < n {
-                provide { std.os.FdAtSys } {
-                    let _ = try { std.os.FdAtSys.lseek(fd, -(n - at).to_i64(), std.os.SEEK_CUR)? }
-                        catch { std.os.Errno { .. } => -1i64 }
-                }
-            }
+            if at < n { rewind(fd, n - at) }
         }
+    }
+}
+
+pub fn rewind(fd: i32, amount: u64) needs { std.os.Libc } {
+    provide { std.os.FdAtSys } {
+        let _ = std.os.FdAtSys.lseek(fd, -amount.to_i64(), std.os.SEEK_CUR) ?? 0
     }
 }

@@ -1,0 +1,48 @@
+namespace bhead
+
+/// Keep only the suffix that might still be omitted. Never allocate from the
+/// requested count, which can be much larger than the actual input.
+pub fn except_last(fd: i32, opt: Options, sep: u8)
+    needs { std.os.Libc } fails { std.os.Errno, WriteError } {
+    let count = opt.count
+    let buf = std.bytes.Bytes.zeroed(65536)
+    let pending = std.bytes.Bytes.new()
+    let start: u64 = 0
+    let completed: u64 = 0
+    loop {
+        let n = read(fd, mut buf.slice_mut(0, buf.len()))?
+        if n == 0 { break }
+        let chunk = buf.view_range(0, n)
+        if count == 0 {
+            output(chunk)?
+            continue
+        }
+        pending.push_bytes(chunk)
+        let end = pending.len()
+        let cut = start
+        if opt.bytes {
+            if end - start > count { cut = end - count }
+        } else {
+            completed = completed + std.bytes.count_byte(chunk, sep)
+            // An unterminated record occupies one of the retained slots.
+            let keep = if chunk[n - 1] == sep { count } else { count - 1 }
+            while completed > keep {
+                cut = std.bytes.find_byte(pending, cut, end, sep) + 1
+                completed = completed - 1
+            }
+        }
+        if cut > start {
+            output(pending.view_range(start, cut))?
+            start = cut
+            // Amortize compaction for large tails spanning many reads.
+            if start >= end - start {
+                pending.copy_within(0, start, end - start)
+                pending.truncate(end - start)
+                start = 0
+            }
+        }
+    }
+    // A following command sharing stdin must see the elided suffix.
+    let omitted = pending.len() - start
+    if omitted != 0 && !opt.pipe { rewind(fd, omitted) }
+}
