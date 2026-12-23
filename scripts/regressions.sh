@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Cases beyond the dedicated GNU suites. Run from the repository root.
+set -euo pipefail
+export LC_ALL=C
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+# A UTF-8 conversion would silently read the second file instead.
+printf 'raw\n' > "$work/"$'\xff'
+printf 'wrong\n' > "$work/"$'\xef\xbf\xbd'
+./bhead "$work/"$'\xff' > "$work/out"
+cmp "$work/"$'\xff' "$work/out"
+
+# A seekable suffix larger than available memory must not be stored in RAM.
+truncate -s 48M "$work/large"
+for unit in -n -c; do
+    (ulimit -v 32768 && ./bhead "$unit" -100G "$work/large") > "$work/out"
+    test ! -s "$work/out"
+done
+
+# Stop without waiting for a producer to close its end of a pipe.
+mkfifo "$work/input"
+timeout 5 bash -c 'exec 3<> "$1"; printf "one\ntwo\n" >&3; ./bhead -n1 <&3' _ "$work/input" > "$work/out"
+printf 'one\n' | cmp - "$work/out"
