@@ -13,7 +13,18 @@ bhead -n -2 build.log
 
 With no flags, print ten lines. Use `-` for standard input. A negative count omits the last N records or bytes. Combine `-q` or `-v` with multiple paths to suppress or force headers. Run `bhead --help` for the option list.
 
-## Build and install
+## Install
+
+On Apple silicon (macOS 15 or newer) or Linux (x86-64 or ARM64), use the [Homebrew tap](https://github.com/iarmankhan/homebrew-tap).
+
+```sh
+brew install iarmankhan/tap/bhead
+bhead --version
+```
+
+[Download native binaries and SHA-256 checksums](https://github.com/iarmankhan/bhead/releases/latest) for a manual installation. The macOS executable has an ad-hoc signature and is not notarized. There is no Intel Mac build.
+
+## Build from source
 
 Tested on Linux x86-64 with [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) and Clang 18. Blood is pre-alpha, so use the pinned version.
 
@@ -22,7 +33,8 @@ git clone https://github.com/iarmankhan/bhead.git
 cd bhead
 scripts/build-release.sh
 ./bhead -n 5 README.md
-install -Dm755 bhead "$HOME/.local/bin/bhead"
+mkdir -p "$HOME/.local/bin"
+install -m755 bhead "$HOME/.local/bin/bhead"
 ```
 
 ## Verify against GNU
@@ -46,13 +58,13 @@ The [runner](scripts/run-upstream.sh) downloads and verifies a pinned GNU releas
 | 9.12 | 7/7 | 1,925 |
 | 9.4 | 5/5 | 1,925 |
 
-The releases share many tests. Local regression checks also cover invalid UTF-8 filenames, an open input pipe shared stdin positions and a memory limit smaller than the omitted file suffix.
+The releases share many tests. Local regression checks also cover invalid UTF-8 filenames, an open input pipe, shared stdin positions and a memory limit smaller than the omitted file suffix.
 
 ## Scope
 
 - Independent MIT-licensed implementation targeting GNU 9.12 behavior in the C locale. Earlier versions differ on header quoting and count overflow.
 - Regular files support shared input offsets. Large regular files use positional reads to locate an omitted suffix. On pipes, negative counts can require memory proportional to the omitted suffix.
-- Help, version text and some diagnostics differ. There is no localization. Other platforms have not been verified.
+- Help, version text and some diagnostics differ. There is no localization. The full upstream suites run on Linux x86-64. Linux ARM64 and Apple silicon have native smoke tests.
 - Please include the command, minimal input, platform, GNU version and expected output in compatibility reports.
 
 ## Startup and benchmarks
