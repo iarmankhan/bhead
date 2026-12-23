@@ -1,0 +1,63 @@
+namespace bhead
+
+@derive(Copy)
+pub struct WriteError { code: i32 }
+
+pub fn read(fd: i32, mut buf: [u8]) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    loop {
+        let n = try { std.os.Libc.read(fd, mut buf)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                fail std.os.Errno { code }
+            },
+        }
+        return n.to_u64()
+    }
+}
+
+pub fn output(data: [u8]) needs { std.os.Libc } fails { WriteError } {
+    let pos: u64 = 0
+    while pos < data.len() {
+        let n = try { std.os.Libc.write(1, data[pos..])? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                fail WriteError { code }
+            },
+        }
+        if n == 0 { fail WriteError { code: std.os.EIO } }
+        pos = pos + n.to_u64()
+    }
+}
+
+/// Consume no more than the requested prefix, including its final separator.
+pub fn prefix(fd: i32, count: u64, bytes: bool, sep: u8)
+    needs { std.os.Libc } fails { std.os.Errno, WriteError } {
+    let left = count
+    let buf = std.bytes.Bytes.zeroed(8192)
+    while left > 0 {
+        let size = if bytes && left < buf.len() { left } else { buf.len() }
+        let n = read(fd, mut buf.slice_mut(0, size))?
+        if n == 0 { break }
+        let data = buf.view_range(0, n)
+        if bytes {
+            output(data)?
+            left = left - n
+        } else {
+            let at: u64 = 0
+            while at < n && left > 0 {
+                let end = std.bytes.find_byte(data, at, n, sep)
+                if end == n { at = n; break }
+                at = end + 1
+                left = left - 1
+            }
+            output(data[..at])?
+            // Restore read-ahead for a subsequent command sharing this file.
+            if at < n {
+                provide { std.os.FdAtSys } {
+                    let _ = try { std.os.FdAtSys.lseek(fd, -(n - at).to_i64(), std.os.SEEK_CUR)? }
+                        catch { std.os.Errno { .. } => -1i64 }
+                }
+            }
+        }
+    }
+}
