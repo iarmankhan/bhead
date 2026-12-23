@@ -43,6 +43,16 @@ pub fn prefix(fd: i32, count: u64, bytes: bool, sep: u8)
             output(data)?
             left = left - n
         } else {
+            // Count a whole block at once for large requests. Only locate
+            // individual delimiters when the requested prefix may end here.
+            if left >= 128 {
+                let records = std.bytes.count_byte(data, sep)
+                if records < left {
+                    output(data)?
+                    left = left - records
+                    continue
+                }
+            }
             let at: u64 = 0
             while at < n && left > 0 {
                 let end = std.bytes.find_byte(data, at, n, sep)

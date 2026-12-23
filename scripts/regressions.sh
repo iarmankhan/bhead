@@ -29,3 +29,11 @@ for tool in /usr/bin/head ./bhead; do
     ("$tool" -n -1 && cat) < "$work/record" > "$work/${tool##*/}.remaining"
 done
 cmp "$work/head.remaining" "$work/bhead.remaining"
+
+# A block beyond the first can contain the final separator followed by
+# another record. Preserve it for a second reader on the same input.
+seq 1 4000 > "$work/lines"
+for tool in /usr/bin/head ./bhead; do
+    ("$tool" -n 3000 && "$tool" -n 1) < "$work/lines" > "$work/${tool##*/}.prefix"
+done
+cmp "$work/head.prefix" "$work/bhead.prefix"
