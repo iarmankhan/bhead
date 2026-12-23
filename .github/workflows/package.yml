@@ -12,7 +12,7 @@ jobs:
             target: linux-x86_64
           - runner: ubuntu-24.04-arm
             target: linux-arm64
-          - runner: macos-15
+          - runner: macos-26
             target: macos-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -30,6 +30,7 @@ jobs:
         env:
           BLOOD_CPU: generic
         run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then export MACOSX_DEPLOYMENT_TARGET=15.0; fi
           blood check
           blood test
           scripts/build-release.sh
@@ -45,6 +46,7 @@ jobs:
           else
             codesign --verify ./bhead
             otool -L ./bhead
+            vtool -show-build ./bhead
           fi
       - name: Archive
         run: |
@@ -52,6 +54,8 @@ jobs:
           name="bhead-$version-${{ matrix.target }}"
           mkdir "$name"
           cp bhead LICENSE README.md "$name/"
+          cp "$HOME/.blood/default/LICENSE" "$name/BLOOD-LICENSE"
+          cp "$HOME/.blood/default/"{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} "$name/"
           if [[ "$RUNNER_OS" == Linux ]]; then
             cp /usr/share/common-licenses/LGPL-2.1 "$name/"
             cp /usr/share/doc/libc6/copyright "$name/glibc-copyright"
