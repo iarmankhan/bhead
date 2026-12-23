@@ -1,9 +1,65 @@
 namespace bhead
 
+/// For regular files, discover the prefix length without moving the shared
+/// cursor. A short read (e.g. concurrent truncation) falls back to streaming.
+priv fn file_prefix(fd: i32, opt: Options, sep: u8) -> Option<u64>
+    needs { std.os.Libc } fails { std.os.Errno } {
+    let st = std.sys.zero_stat()
+    let _ = std.os.Libc.fstat(fd, mut st)?
+    let meta = std.sys.stat_meta(st)
+    // Small pseudo-files under /proc and /sys can report misleading sizes.
+    if !(meta.kind is .File) || meta.len <= 65536 { return .None }
+    let pos = provide { std.os.FdAtSys } {
+        std.os.FdAtSys.lseek(fd, 0, std.os.SEEK_CUR) ?? -1i64
+    }
+    if pos < 0 { return .None }
+    let start = pos.to_u64()
+    if start >= meta.len || opt.count >= meta.len - start { return .Some(0) }
+    if opt.bytes || opt.count == 0 { return .Some(meta.len - start - opt.count) }
+
+    // Only separators before the final byte start a subsequent record.
+    let end = meta.len - 1
+    let left = opt.count
+    let buf = std.bytes.Bytes.zeroed(65536)
+    while end > start {
+        let n = if end - start < buf.len() { end - start } else { buf.len() }
+        let base = end - n
+        let got = try {
+            std.os.Libc.pread(fd, mut buf.slice_mut(0, n), base.to_i64())?
+        } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                fail std.os.Errno { code }
+            },
+        }
+        if got.to_u64() != n { return .None }
+        let data = buf.view_range(0, n)
+        let lines = std.bytes.count_byte(data, sep)
+        if lines >= left {
+            let at: u64 = 0
+            let skip = lines - left + 1
+            while skip > 0 {
+                at = std.bytes.find_byte(data, at, n, sep) + 1
+                skip = skip - 1
+            }
+            return .Some(base - start + at)
+        }
+        left = left - lines
+        end = base
+    }
+    .Some(0)
+}
+
 /// Keep only the suffix that might still be omitted. Never allocate from the
 /// requested count, which can be much larger than the actual input.
 pub fn except_last(fd: i32, opt: Options, sep: u8)
     needs { std.os.Libc } fails { std.os.Errno, WriteError } {
+    if !opt.pipe {
+        if file_prefix(fd, opt, sep)? is .Some(length) {
+            prefix(fd, length, true, sep)?
+            return
+        }
+    }
     let count = opt.count
     let buf = std.bytes.Bytes.zeroed(65536)
     let pending = std.bytes.Bytes.new()

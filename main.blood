@@ -7,22 +7,7 @@ priv fn message(code: i32) -> str {
     err.message()
 }
 
-priv fn header_name(name: str) -> str {
-    if !name.contains("\n") { return name.clone() }
-    let quoted = ""
-    let start: u64 = 0
-    for i in 0..name.len() {
-        if name.byte(i) == 10 {
-            if i > start || i == 0 { quoted.push(std.os.shell_quote(name[start..i])) }
-            quoted.push("$'\\n'")
-            start = i + 1
-        }
-    }
-    if start < name.len() { quoted.push(std.os.shell_quote(name[start..])) }
-    quoted
-}
-
-priv fn process(fd: i32, name: str, opt: Options, mut first: bool)
+priv fn process(fd: i32, name: [u8], opt: Options, mut first: bool)
     -> u8 needs { std.os.Libc } fails { WriteError } {
     if opt.headers > 0 || (opt.headers == 0 && opt.files.len() > 1) {
         let gap = if first { "" } else { "\n" }
@@ -36,14 +21,14 @@ priv fn process(fd: i32, name: str, opt: Options, mut first: bool)
         0
     } catch {
         std.os.Errno { code } => {
-            std.os.write_stderr("head: error reading '$name': ${message(code)}\n")
+            std.os.write_stderr("head: error reading ${diagnostic_quote(name)}: ${message(code)}\n")
             1
         },
         _ => ?,
     }
 }
 
-priv fn run(opt: Options) -> u8 needs { std.os.Libc } fails { WriteError } {
+priv fn run(opt: Options) -> u8 needs { std.os.Libc, std.sys.Env } fails { WriteError } {
     if opt.action == "help" { output(HELP)?; return 0 }
     if opt.action == "version" { output("bhead 0.1.0\n")?; return 0 }
     if opt.action == "error" {
@@ -52,19 +37,22 @@ priv fn run(opt: Options) -> u8 needs { std.os.Libc } fails { WriteError } {
     }
     let status: u8 = 0
     let first = true
-    for path in opt.files {
-        if path == "-" {
-            if process(0, "standard input", opt, mut first)? != 0 { status = 1 }
-        } else {
-            let file = try { std.os.open(path, std.os.O_RDONLY, 0u32)? } catch {
+    for index in opt.files {
+        // Re-read the original OS bytes. Decoding the path as UTF-8 could
+        // silently open a different file containing replacement characters.
+        if index is .Some(i) {
+            let path = std.os.arg_bytes(i) ?? std.bytes.Bytes.new()
+            let file = try { std.os.open_bytes(path, std.os.O_RDONLY, 0u32)? } catch {
                 std.os.Errno { code } => {
-                    std.os.write_stderr("head: cannot open '$path' for reading: ${message(code)}\n")
+                    std.os.write_stderr("head: cannot open ${diagnostic_quote(path)} for reading: ${message(code)}\n")
                     status = 1
                     continue
                 },
             }
             defer std.os.close_quiet(move file)
             if process(file.borrow().raw_fd(), path, opt, mut first)? != 0 { status = 1 }
+        } else {
+            if process(0, "standard input", opt, mut first)? != 0 { status = 1 }
         }
     }
     status
@@ -72,7 +60,7 @@ priv fn run(opt: Options) -> u8 needs { std.os.Libc } fails { WriteError } {
 
 pub fn main() -> u8 {
     provide { std.sys.SystemEnv, std.os.Libc } {
-        let opt = parse(std.os.args())
+        let opt = parse(std.os.args(), std.sys.Env.var("POSIXLY_CORRECT").is_some())
         try { run(opt)? } catch {
             WriteError { code } => {
                 std.os.write_stderr("head: error writing 'standard output': ${message(code)}\n")

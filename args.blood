@@ -7,7 +7,7 @@ pub struct Options {
     pub zero: bool = false,
     pub headers: i64 = 0,
     pub pipe: bool = false,
-    pub files: Vec<str> = [],
+    pub files: Vec<Option<u64>> = [],
     pub action: str = "",
     pub error: str = "",
 }
@@ -20,7 +20,16 @@ priv fn usage_error(mut o: Options, message: str) {
 priv fn number_error(mut o: Options, value: str) {
     let unit = if o.bytes { "bytes" } else { "lines" }
     o.action = "error"
-    o.error = "invalid number of $unit: '$value'"
+    let escaped = ""
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if c < 32 || c > 126 || c == 39 || c == 92 {
+            escape_byte(mut escaped, c)
+        } else {
+            escaped.push(value[i..i+1])
+        }
+    }
+    o.error = "invalid number of $unit: '$escaped'"
 }
 
 priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
@@ -199,14 +208,15 @@ priv fn short_options(mut o: Options, args: Vec<str>, mut pos: u64) {
     }
 }
 
-pub fn parse(args: Vec<str>) -> Options {
+pub fn parse(args: Vec<str>, posix: bool) -> Options {
     let o = Options {}
     let pos: u64 = 0
     let operands = false
     while pos < args.len() {
         let arg = args[pos]
         if operands || !arg.starts_with("-") || arg == "-" {
-            o.files.push(arg.clone())
+            o.files.push(if arg == "-" { .None } else { .Some(pos) })
+            if posix { operands = true }
         } else if arg == "--" {
             operands = true
         } else if pos == 0 && digit(arg.byte(1)) {
@@ -219,6 +229,6 @@ pub fn parse(args: Vec<str>) -> Options {
         if !o.action.is_empty() { return o }
         pos = pos + 1
     }
-    if o.files.is_empty() { o.files.push("-") }
+    if o.files.is_empty() { o.files.push(.None) }
     o
 }

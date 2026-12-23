@@ -1,0 +1,62 @@
+namespace bhead
+
+// In the C locale coreutils quotes unsafe headers and all diagnostic paths.
+// Adjacent nonprinting bytes share a single ANSI-C quoted segment.
+pub fn header_name(name: [u8]) -> str {
+    if name.len() == 0 || (name.len() == 1 && (name[0] == '{' || name[0] == '}')) || name[0] == '#' || name[0] == '~' {
+        return diagnostic_quote(name)
+    }
+    let special: [u8] = " !\"$&'()*:;<=>?[\\^`|"
+    for i in 0..name.len() {
+        let c = name[i]
+        if c < 32 || c > 126 || special.find_byte(0, special.len(), c) < special.len() {
+            return diagnostic_quote(name)
+        }
+    }
+    std.text.from_utf8_lossy(name)
+}
+
+priv fn escape_byte(mut out: str, c: u8) {
+    match c {
+        7 => out.push("\\a"),
+        8 => out.push("\\b"),
+        9 => out.push("\\t"),
+        10 => out.push("\\n"),
+        11 => out.push("\\v"),
+        12 => out.push("\\f"),
+        13 => out.push("\\r"),
+        39 => out.push("\\'"),
+        92 => out.push("\\\\"),
+        _ => out.push("\\${c / 64}${(c / 8) % 8}${c % 8}"),
+    }
+}
+
+pub fn diagnostic_quote(name: [u8]) -> str {
+    let out = "'"
+    let escaped = false
+    let has_quote = false
+    let double_safe = true
+    let avoid_double: [u8] = "!\"#$&()*;<=>?[\\^`{|}~"
+    for i in 0..name.len() {
+        let c = name[i]
+        if c < 32 || c > 126 {
+            double_safe = false
+            if !escaped { out.push("'$'") }
+            escape_byte(mut out, c)
+            escaped = true
+        } else {
+            if avoid_double.find_byte(0, avoid_double.len(), c) < avoid_double.len() { double_safe = false }
+            if c == 39 {
+                has_quote = true
+                out.push("'\\''")
+            } else {
+                if escaped { out.push("''") }
+                std.text.push_byte(mut out, c)
+            }
+            escaped = false
+        }
+    }
+    if has_quote && double_safe { return "\"${std.text.from_utf8_lossy(name)}\"" }
+    out.push("'")
+    out
+}

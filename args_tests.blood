@@ -1,0 +1,15 @@
+namespace bhead
+
+test "POSIX option parsing stops at the first operand" {
+    let args: Vec<str> = ["file", "-n1"]
+    let posix = parse(args, true)
+    assert posix.count == 10 && posix.files.len() == 2
+    let gnu = parse(args, false)
+    assert gnu.count == 1 && gnu.files.len() == 1
+}
+
+test "an ambiguous long option fails before reading stdin" {
+    let args: Vec<str> = ["--v"]
+    let opt = parse(args, false)
+    assert opt.action == "error" && opt.error.contains("ambiguous")
+}

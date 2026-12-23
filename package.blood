@@ -2,5 +2,5 @@ Package {
     name: "bhead"
     version: "0.1.0"
     entry: "bhead.main"
-    ffi: .Some { value: Ffi { symbols: ["read", "write", "lseek", "open", "close"] } }
+    ffi: .Some { value: Ffi { symbols: ["read", "write", "lseek", "openat", "close", "fstat", "pread"] } }
 }
